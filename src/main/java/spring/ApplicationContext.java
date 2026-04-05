@@ -154,8 +154,8 @@ public class ApplicationContext {
             loadingIoc.put(beanDefinition.getName(), bean);
             autowiredBean(bean, beanDefinition);
             bean = initializeBean(bean, beanDefinition);
-            loadingIoc.remove(beanDefinition.getName();
-            ioc.put(beanDefinition.getName(), bean));
+            loadingIoc.remove(beanDefinition.getName());
+            ioc.put(beanDefinition.getName(), bean);
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
