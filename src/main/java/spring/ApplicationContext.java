@@ -66,7 +66,7 @@ public class ApplicationContext {
 
 //        List<Class<?>> compontentClassList= scanpackage(packageName).stream().filter(c -> c.isAnnotationPresent(Component.class)).toList();
         scanPackage(packageName).stream()
-                .filter(this::scanCreate)
+                .filter(this::canCreate)
                 .forEach(this::wrapper);
         initBeanPostProcessor();
         beanDefinitionMap.values()
@@ -122,7 +122,7 @@ public class ApplicationContext {
         return classList;
     }
 
-    protected boolean scanCreate(Class<?> type) {
+    protected boolean canCreate(Class<?> type) {
         return type.isAnnotationPresent(Component.class);
     }
 
@@ -164,9 +164,11 @@ public class ApplicationContext {
     }
 
     private Object initializeBean(Object bean, BeanDefinition beanDefinition) throws IllegalAccessException, InvocationTargetException {
+        System.out.println("进入initializeBean，bean = " + bean);
         for (BeanPostProcessor postProcessor : postProcessors) {
             bean = postProcessor.beforeInitializeBean(bean, beanDefinition.getName());
         }
+        System.out.println("before执行完，bean = " + bean);
         Method postConstructMethod = beanDefinition.getPostConstructMethod();
         if (postConstructMethod != null) {
             postConstructMethod.invoke(bean);
