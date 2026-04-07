@@ -1,5 +1,5 @@
 package spring;
-@Component
+//@Component
 public class MyBeanPostProcessor implements BeanPostProcessor{
     @Override
     public Object beforeInitializeBean(Object bean, String beanName) {

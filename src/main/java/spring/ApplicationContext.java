@@ -1,6 +1,10 @@
 package spring;
 
+import net.bytebuddy.asm.Advice;
+import spring.aop.AroundProxyBeanPostProcessor;
+import spring.aop.ObjectFactory;
 import spring.sub.Dog;
+
 
 import java.io.File;
 import java.io.IOException;
@@ -17,13 +21,21 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 
 public class ApplicationContext {
+
     public ApplicationContext(String packageName) throws IOException {
         initContext(packageName);
     }
 
     private Map<String, BeanDefinition> beanDefinitionMap = new HashMap<>();
+    // 一级缓存：完全创建好的Bean
     private Map<String, Object> ioc = new HashMap<>();
-    private Map<String, Object> loadingIoc = new HashMap<>();
+    // 二级缓存：提前曝光的代理（早期代理）
+    private Map<String, Object> earlySingletonCache = new HashMap<>();
+    // 三级缓存：Bean工厂，用于生成提前代理
+    private Map<String, ObjectFactory<?>> singletonFactories = new HashMap<>();
+
+    // 正在创建的Bean
+    private Set<String> singletonsCurrentlyInCreation = new HashSet<>();
     private List<BeanPostProcessor> postProcessors = new ArrayList<>();
 
     public Object getBean(String name) {
@@ -69,11 +81,13 @@ public class ApplicationContext {
                 .filter(this::canCreate)
                 .forEach(this::wrapper);
         initBeanPostProcessor();
+
         beanDefinitionMap.values()
                 .forEach(this::createBean);
     }
 
     private void initBeanPostProcessor() {
+        postProcessors.add(new AroundProxyBeanPostProcessor(this));
         beanDefinitionMap.values()
                 .stream()
                 .filter(bd ->
@@ -137,30 +151,71 @@ public class ApplicationContext {
 
     protected Object createBean(BeanDefinition beanDefinition) {
         String name = beanDefinition.getName();
-        if (ioc.containsKey(name)) {
-            return ioc.get(name);
-        }
-        if (loadingIoc.containsKey(name)) {
-            return loadingIoc.get(name);
+        Object bean = getSingleton(name);
+        if(bean!=null){
+            return bean;
         }
         return doCreateBean(beanDefinition);
     }
-
-    private Object doCreateBean(BeanDefinition beanDefinition) {
-        Constructor<?> constructor = beanDefinition.getConstructor();
-        Object bean = null;
-        try {
-            bean = constructor.newInstance();
-            loadingIoc.put(beanDefinition.getName(), bean);
-            autowiredBean(bean, beanDefinition);
-            bean = initializeBean(bean, beanDefinition);
-            loadingIoc.remove(beanDefinition.getName());
-            ioc.put(beanDefinition.getName(), bean);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
+    private Object getSingleton(String beanName) {
+        // 一级缓存有，直接返回
+        Object bean = ioc.get(beanName);
+        // 正在创建 && 一级缓存没有 → 尝试获取提前代理
+        if (bean == null && singletonsCurrentlyInCreation.contains(beanName)) {
+            // 先从二级缓存拿
+            bean = earlySingletonCache.get(beanName);
+            if (bean == null) {
+                // 从三级缓存的工厂生成代理
+                ObjectFactory<?> factory = singletonFactories.get(beanName);
+                if (factory != null) {
+                    bean = factory.getObject();
+                    // 放入二级缓存
+                    earlySingletonCache.put(beanName, bean);
+                    // 移除三级缓存
+                    singletonFactories.remove(beanName);
+                }
+            }
         }
         return bean;
+    }
 
+    private Object doCreateBean(BeanDefinition beanDefinition) {
+        String beanName=beanDefinition.getName();
+        Constructor<?> constructor = beanDefinition.getConstructor();
+        Object bean;
+        boolean inCreation = false;
+        try {
+            bean = constructor.newInstance();
+
+            singletonsCurrentlyInCreation.add(beanName);
+            inCreation = true;
+
+            Object finalBean = bean;
+            singletonFactories.put(beanName, () -> {
+
+                Object earlyBean = finalBean;
+                for (BeanPostProcessor bp : postProcessors) {
+                    if (bp instanceof SmartInstantiationAwareBeanPostProcessor smart) {
+                        earlyBean = smart.getEarlyBeanReference(earlyBean, beanName);
+                    }
+                }
+                return earlyBean;
+            });
+            autowiredBean(bean, beanDefinition);
+            bean = initializeBean(bean, beanDefinition);
+            ioc.put(beanDefinition.getName(), bean);
+            return bean;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        } finally {
+            if (inCreation) {
+                singletonsCurrentlyInCreation.remove(beanName);
+            }
+            singletonFactories.remove(beanName);
+            earlySingletonCache.remove(beanName);
+        }
     }
 
     private Object initializeBean(Object bean, BeanDefinition beanDefinition) throws IllegalAccessException, InvocationTargetException {
@@ -186,6 +241,16 @@ public class ApplicationContext {
 
             autowriedField.set(bean, getBean(autowriedField.getType()));
         }
+    }
+//    public BeanDefinition findBeanDefinition(String handlerName){
+//        return beanDefinitionMap.get(handlerName);
+//    }
+    public Object createBeanIfNotExists(String beanName){
+        BeanDefinition bd = beanDefinitionMap.get(beanName);
+        if (bd == null) {
+            throw new RuntimeException("Bean不存在：" + beanName);
+        }
+        return createBean(bd);
     }
 
 }
