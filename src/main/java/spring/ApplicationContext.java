@@ -1,6 +1,9 @@
 package spring;
 
+import spring.annotation.Bean;
 import spring.annotation.Component;
+import spring.annotation.Configuration;
+import spring.annotation.DisposableBean;
 import spring.aop.AroundProxyBeanPostProcessor;
 import spring.aop.ObjectFactory;
 
@@ -23,6 +26,7 @@ public class ApplicationContext {
 
     public ApplicationContext(String packageName) throws IOException {
         initContext(packageName);
+        registerShutdownHook();
     }
 
     private Map<String, BeanDefinition> beanDefinitionMap = new HashMap<>();
@@ -36,6 +40,8 @@ public class ApplicationContext {
     // 正在创建的Bean
     private Set<String> singletonsCurrentlyInCreation = new HashSet<>();
     private List<BeanPostProcessor> postProcessors = new ArrayList<>();
+
+    private  Map<String, Object> disposableBeans = new LinkedHashMap<>();
 
     public Object getBean(String name) {
         if (name == null) {
@@ -80,9 +86,18 @@ public class ApplicationContext {
                 .filter(this::canCreate)
                 .forEach(this::wrapper);
         initBeanPostProcessor();
+        List<BeanDefinition> configBeans = new ArrayList<>();
+        for (BeanDefinition bd : beanDefinitionMap.values()) {
+            if (bd.getBeanType().isAnnotationPresent(Configuration.class)) {
+                configBeans.add(bd);
+            }
+        }
+        // 遍历复制后的List，创建配置类
+        configBeans.forEach(this::createBean);
 
-        beanDefinitionMap.values()
-                .forEach(this::createBean);
+        List<BeanDefinition> allBeans = new ArrayList<>(beanDefinitionMap.values());
+        // 遍历复制后的List，创建所有Bean
+        allBeans.forEach(this::createBean);
     }
 
     private void initBeanPostProcessor() {
@@ -136,7 +151,10 @@ public class ApplicationContext {
     }
 
     protected boolean canCreate(Class<?> type) {
-        return type.isAnnotationPresent(Component.class);
+        if (type.isAnnotation()) {
+            return false;
+        }
+        return type.isAnnotationPresent(Component.class)|| type.isAnnotationPresent(Configuration.class);
     }
 
     protected BeanDefinition wrapper(Class<?> type) {
@@ -149,6 +167,7 @@ public class ApplicationContext {
     }
 
     protected Object createBean(BeanDefinition beanDefinition) {
+
         String name = beanDefinition.getName();
         Object bean = getSingleton(name);
         if(bean!=null){
@@ -184,7 +203,20 @@ public class ApplicationContext {
         Object bean;
         boolean inCreation = false;
         try {
-            bean = constructor.newInstance();
+            if (beanDefinition.isFactoryBean()) {
+                Method factoryMethod = beanDefinition.getFactoryMethod();
+                Object configBean = beanDefinition.getFactoryBean();
+                // 方法参数注入（Spring标准：按类型从容器取）
+                Object[] args = Arrays.stream(factoryMethod.getParameterTypes())
+                        .map(this::getBean)
+                        .toArray();
+                // 执行@Bean方法，创建Bean
+                bean = factoryMethod.invoke(configBean, args);
+            } else {
+                // 原有逻辑：类构造
+                bean = constructor.newInstance();
+            }
+
 
             singletonsCurrentlyInCreation.add(beanName);
             inCreation = true;
@@ -202,7 +234,11 @@ public class ApplicationContext {
             });
             autowiredBean(bean, beanDefinition);
             bean = initializeBean(bean, beanDefinition);
+            if (beanDefinition.getBeanType().isAnnotationPresent(Configuration.class)) {
+                parseConfigBean(bean);
+            }
             ioc.put(beanDefinition.getName(), bean);
+            registerDisposableBeanIfNecessary(beanName, bean, beanDefinition);
             return bean;
         } catch (RuntimeException e) {
             throw e;
@@ -241,9 +277,7 @@ public class ApplicationContext {
             autowriedField.set(bean, getBean(autowriedField.getType()));
         }
     }
-//    public BeanDefinition findBeanDefinition(String handlerName){
-//        return beanDefinitionMap.get(handlerName);
-//    }
+
     public Object createBeanIfNotExists(String beanName){
         BeanDefinition bd = beanDefinitionMap.get(beanName);
         if (bd == null) {
@@ -251,5 +285,79 @@ public class ApplicationContext {
         }
         return createBean(bd);
     }
+    private void registerDisposableBeanIfNecessary(String beanName, Object bean, BeanDefinition bd) {
+        // 判断是否需要销毁：实现DisposableBean 或 有@PreDestroy 或 有@Bean(destroyMethod)
+        boolean needDestroy = bean instanceof DisposableBean
+                || bd.getPreDestroyMethod() != null
+                || (bd.getDestroyMethodName() != null && !bd.getDestroyMethodName().isEmpty());
 
+        if (needDestroy) {
+            disposableBeans.put(beanName, bean);
+        }
+    }
+    public void destroySingletons() {
+        // 逆序销毁（原生Spring：先销毁依赖者，再销毁被依赖者）
+        ArrayList<String> beanNames = new ArrayList<>(disposableBeans.keySet());
+        Collections.reverse(beanNames);
+
+        for (String beanName : beanNames) {
+            Object bean = disposableBeans.remove(beanName);
+            BeanDefinition bd = beanDefinitionMap.get(beanName);
+
+            try {
+                // 执行顺序：@PreDestroy → DisposableBean.destroy() → @Bean(destroyMethod)
+                // 1. 执行@PreDestroy
+                if (bd.getPreDestroyMethod() != null) {
+                    bd.getPreDestroyMethod().setAccessible(true);
+                    bd.getPreDestroyMethod().invoke(bean);
+                }
+                // 2. 执行DisposableBean接口
+                if (bean instanceof DisposableBean disposableBean) {
+                    disposableBean.destroy();
+                }
+                // 3. 执行@Bean指定的销毁方法
+                if (bd.getDestroyMethodName() != null && !bd.getDestroyMethodName().isEmpty()) {
+                    java.lang.reflect.Method destroyMethod = bean.getClass().getMethod(bd.getDestroyMethodName());
+                    destroyMethod.invoke(bean);
+                }
+            } catch (Exception e) {
+                System.err.println("销毁Bean [" + beanName + "] 失败：" + e.getMessage());
+            }
+        }
+
+        // 清空所有缓存
+        ioc.clear();
+        earlySingletonCache.clear();
+        singletonFactories.clear();
+        disposableBeans.clear();
+    }
+
+    // 3. 容器关闭入口（原生Spring：close()）
+    public void close() {
+        destroySingletons();
+    }
+
+    // 4. 注册JVM关闭钩子（原生Spring：程序退出自动销毁）
+    private void registerShutdownHook() {
+        Runtime.getRuntime().addShutdownHook(new Thread(this::close));
+    }
+    private void parseConfigBean(Object configBean) {
+        Class<?> configClass = configBean.getClass();
+
+        for (Method method : configClass.getDeclaredMethods()) {
+            if (method.isAnnotationPresent(Bean.class)) {
+                Bean beanAnno = method.getAnnotation(Bean.class);
+                String beanName = beanAnno.value().isEmpty()
+                        ? method.getName()
+                        : beanAnno.value();
+
+                BeanDefinition bd = new BeanDefinition(method.getReturnType(), beanName);
+                // 新增：保存@Bean指定的销毁方法名
+                bd.setDestroyMethodName(beanAnno.destroyMethod());
+                bd.setFactoryMethod(method);
+                bd.setFactoryBean(configBean);
+                beanDefinitionMap.put(beanName, bd);
+            }
+        }
+    }
 }
