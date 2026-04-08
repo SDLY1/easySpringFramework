@@ -1,5 +1,9 @@
 package spring;
 
+import spring.annotation.Autowired;
+import spring.annotation.Component;
+import spring.annotation.PostConstruct;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;

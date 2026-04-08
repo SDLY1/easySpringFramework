@@ -1,6 +1,8 @@
 package spring.web;
 
 
+import spring.annotation.ResponseBody;
+
 import java.lang.reflect.Method;
 
 public class WebHandler {

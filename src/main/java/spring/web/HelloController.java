@@ -1,6 +1,6 @@
 package spring.web;
 
-import spring.Component;
+import spring.annotation.*;
 
 @Controller
 @RequestMapping("/hello")
@@ -13,7 +13,7 @@ public class HelloController {
 
     @RequestMapping("/json")
     @ResponseBody
-    public User json(@Param("name") String name,@Param("age") Integer age){
+    public User json(@Param("name") String name, @Param("age") Integer age){
        User user=new User();
        user.setAge(age);
        user.setName(name);

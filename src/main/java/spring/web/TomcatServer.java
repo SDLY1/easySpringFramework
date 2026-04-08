@@ -1,18 +1,14 @@
 package spring.web;
 
-import jakarta.servlet.http.HttpServlet;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.apache.catalina.Context;
 import org.apache.catalina.LifecycleException;
 import org.apache.catalina.startup.Tomcat;
 import org.slf4j.bridge.SLF4JBridgeHandler;
-import spring.Autowired;
-import spring.Component;
-import spring.PostConstruct;
+import spring.annotation.Autowired;
+import spring.annotation.Component;
+import spring.annotation.PostConstruct;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.logging.LogManager;
 
 @Component

@@ -1,8 +1,8 @@
 package spring.sub;
 
-import spring.Autowired;
-import spring.Component;
-import spring.PostConstruct;
+import spring.annotation.Autowired;
+import spring.annotation.Component;
+import spring.annotation.PostConstruct;
 import spring.aop.Around;
 
 @Component

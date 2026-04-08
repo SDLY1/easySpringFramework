@@ -1,6 +1,6 @@
 package spring.aop;
 
-import spring.Component;
+import spring.annotation.Component;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
