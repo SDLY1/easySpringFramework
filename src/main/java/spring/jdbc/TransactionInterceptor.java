@@ -3,13 +3,12 @@ package spring.jdbc;
 import spring.annotation.Autowired;
 import spring.annotation.Component;
 import spring.annotation.Transactional;
-import spring.aop.Around;
 import spring.aop.MethodInterceptor;
 
 import java.lang.reflect.Method;
 
 @Component
-@Around
+
 public class TransactionInterceptor implements MethodInterceptor {
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -27,9 +26,14 @@ public class TransactionInterceptor implements MethodInterceptor {
         // Spring事务流程
         Object result;
         try {
+            System.out.println("事务启动了");
             transactionManager.begin();
             result = method.invoke(target, args);
             transactionManager.commit();
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            // 💡 ：如果是反射调用的异常，我们需要回滚，并抛出里面包装的真实业务异常
+            transactionManager.rollback();
+            throw e.getTargetException();
         } catch (Exception e) {
             transactionManager.rollback();
             throw e;

@@ -14,7 +14,9 @@ public class DataSourceTransactionManager implements PlatformTransactionManager 
     @Override
     public void begin() {
         try {
+
             Connection conn = dataSource.getConnection();
+            System.out.println("开启事务 conn=" + conn);
             conn.setAutoCommit(false);
             TransactionSynchronizationManager.bindConnection(conn);
         } catch (SQLException e) {

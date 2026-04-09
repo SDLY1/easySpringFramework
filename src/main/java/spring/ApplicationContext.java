@@ -6,6 +6,7 @@ import spring.annotation.Configuration;
 import spring.annotation.DisposableBean;
 import spring.aop.AroundProxyBeanPostProcessor;
 import spring.aop.ObjectFactory;
+import spring.jdbc.TransactionBeanPostProcessor;
 
 
 import java.io.File;
@@ -85,6 +86,7 @@ public class ApplicationContext {
         scanPackage(packageName).stream()
                 .filter(this::canCreate)
                 .forEach(this::wrapper);
+
         initBeanPostProcessor();
         List<BeanDefinition> configBeans = new ArrayList<>();
         for (BeanDefinition bd : beanDefinitionMap.values()) {
@@ -102,6 +104,7 @@ public class ApplicationContext {
 
     private void initBeanPostProcessor() {
         postProcessors.add(new AroundProxyBeanPostProcessor(this));
+        postProcessors.add(new TransactionBeanPostProcessor(this));
         beanDefinitionMap.values()
                 .stream()
                 .filter(bd ->

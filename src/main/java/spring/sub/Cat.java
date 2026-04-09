@@ -3,7 +3,7 @@ package spring.sub;
 import spring.annotation.Autowired;
 import spring.annotation.Component;
 import spring.annotation.PostConstruct;
-import spring.aop.Around;
+import spring.annotation.Around;
 
 @Component
 @Around
