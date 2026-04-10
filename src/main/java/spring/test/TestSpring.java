@@ -1,23 +1,27 @@
 package spring.test;
 
+import spring.App;
 import spring.ApplicationContext;
+import spring.EasySpringApplication;
+import spring.annotation.ComponentScan;
 
 import java.util.List;
-
+@ComponentScan({"spring", "spring/hhh"})
 public class TestSpring {
     public static void main(String[] args) throws Exception {
         // 启动容器
-        ApplicationContext ctx = new ApplicationContext("spring");
+        ApplicationContext ctx = EasySpringApplication.run(TestSpring.class);
+//        ctx.refresh();
         System.out.println("================ 容器启动成功 ================");
 
         UserService userService = ctx.getBean(UserService.class);
 
         // ============== 1. 正常插入 ==============
-        User user = new User();
-        user.setUsername("test-user");
-        user.setPassword("123456");
-        user.setNickname("测试用户"); // 补充nickname
-        user.setPhone("13800138000");
+//        User user = new User();
+//        user.setUsername("test-user");
+//        user.setPassword("123456");
+//        user.setNickname("测试用户"); // 补充nickname
+//        user.setPhone("13800138000");
 
 //        userService.add(user);
 //        System.out.println("✅ 插入成功");

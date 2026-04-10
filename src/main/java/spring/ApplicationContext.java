@@ -24,12 +24,17 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 
 public class ApplicationContext {
+//    private String basePackage;
+//    public ApplicationContext(String packageName) throws IOException {
+//        this.basePackage=packageName;
+//        registerShutdownHook();
+//    }
+    private List<String> basePackages;
 
-    public ApplicationContext(String packageName) throws IOException {
-        initContext(packageName);
+    public ApplicationContext(List<String> basePackages) {
+        this.basePackages = basePackages;
         registerShutdownHook();
     }
-
     private Map<String, BeanDefinition> beanDefinitionMap = new HashMap<>();
     // 一级缓存：完全创建好的Bean
     private Map<String, Object> ioc = new HashMap<>();
@@ -78,30 +83,9 @@ public class ApplicationContext {
                 .map((bean) -> (T) (bean))
                 .toList();
     }
-
-    public void initContext(String packageName) throws IOException {
-//        ApplicationContext.class.getClassLoader().getResource("");
-
-//        List<Class<?>> compontentClassList= scanpackage(packageName).stream().filter(c -> c.isAnnotationPresent(Component.class)).toList();
-        scanPackage(packageName).stream()
-                .filter(this::canCreate)
-                .forEach(this::wrapper);
-
-        initBeanPostProcessor();
-        List<BeanDefinition> configBeans = new ArrayList<>();
-        for (BeanDefinition bd : beanDefinitionMap.values()) {
-            if (bd.getBeanType().isAnnotationPresent(Configuration.class)) {
-                configBeans.add(bd);
-            }
-        }
-        // 遍历复制后的List，创建配置类
-        configBeans.forEach(this::createBean);
-
-        List<BeanDefinition> allBeans = new ArrayList<>(beanDefinitionMap.values());
-        // 遍历复制后的List，创建所有Bean
-        allBeans.forEach(this::createBean);
-    }
-
+//    public void initContext(String packageName) throws IOException {
+//        initBeanPostProcessor();
+//    }
     private void initBeanPostProcessor() {
         postProcessors.add(new AroundProxyBeanPostProcessor(this));
         postProcessors.add(new TransactionBeanPostProcessor(this));
@@ -136,10 +120,14 @@ public class ApplicationContext {
                 Path absolutePath = file.toAbsolutePath();
                 if (absolutePath.toString()
                         .endsWith(".class")) {
-                    String replaceStr = absolutePath.toString()
+                    String fullPath = absolutePath.toString();
+                    int index = fullPath.indexOf("classes");
+                    if (index == -1) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    String className = fullPath
+                            .substring(index + "classes".length() + 1, fullPath.length() - 6)
                             .replace(File.separator, ".");
-                    int packageIndex = replaceStr.indexOf(packageName);
-                    String className = replaceStr.substring(packageIndex, replaceStr.length() - ".class".length());
                     try {
                         classList.add(Class.forName(className));
                     } catch (ClassNotFoundException e) {
@@ -163,6 +151,8 @@ public class ApplicationContext {
     protected BeanDefinition wrapper(Class<?> type) {
         BeanDefinition beanDefinition = new BeanDefinition(type);
         if (beanDefinitionMap.containsKey(beanDefinition.getName())) {
+            System.out.println("重复Bean: " + beanDefinition.getName()
+                    + " 类: " + type.getName());
             throw new RuntimeException("bean名字重复");
         }
         beanDefinitionMap.put(beanDefinition.getName(), beanDefinition);
@@ -219,11 +209,8 @@ public class ApplicationContext {
                 // 原有逻辑：类构造
                 bean = constructor.newInstance();
             }
-
-
             singletonsCurrentlyInCreation.add(beanName);
             inCreation = true;
-
             Object finalBean = bean;
             singletonFactories.put(beanName, () -> {
 
@@ -361,6 +348,49 @@ public class ApplicationContext {
                 bd.setFactoryBean(configBean);
                 beanDefinitionMap.put(beanName, bd);
             }
+        }
+    }
+    public void refresh() {
+        try {
+            // 1. 扫描并注册 BeanDefinition
+            scanAndRegisterBeanDefinitions();
+
+            // 2. 初始化 BeanPostProcessor
+            initBeanPostProcessor();
+
+            // 3. 先创建配置类（@Configuration）
+            createConfigurationBeans();
+
+            // 4. 创建所有普通 Bean
+            createAllBeans();
+
+        } catch (Exception e) {
+            throw new RuntimeException("容器启动失败", e);
+        }
+    }
+
+    private void createAllBeans() {
+        List<BeanDefinition> allBeans = new ArrayList<>(beanDefinitionMap.values());
+        // 遍历复制后的List，创建所有Bean
+        allBeans.forEach(this::createBean);
+    }
+
+    private void createConfigurationBeans() {
+        List<BeanDefinition> configBeans = new ArrayList<>();
+        for (BeanDefinition bd : beanDefinitionMap.values()) {
+            if (bd.getBeanType().isAnnotationPresent(Configuration.class)) {
+                configBeans.add(bd);
+            }
+        }
+        // 遍历复制后的List，创建配置类
+        configBeans.forEach(this::createBean);
+    }
+
+    private void scanAndRegisterBeanDefinitions() throws IOException {
+        for(String basePackage:basePackages) {
+            scanPackage(basePackage).stream()
+                    .filter(this::canCreate)
+                    .forEach(this::wrapper);
         }
     }
 }
