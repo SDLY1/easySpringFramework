@@ -7,6 +7,7 @@ import org.slf4j.bridge.SLF4JBridgeHandler;
 import spring.annotation.Autowired;
 import spring.annotation.Component;
 import spring.annotation.PostConstruct;
+import spring.annotation.Value;
 
 import java.io.File;
 import java.util.logging.LogManager;
@@ -16,14 +17,16 @@ public class TomcatServer {
 
     @Autowired
     private DispatcherServlet dispatcherServlet;
+    @Value("${server.port}")
+    private int port;
     @PostConstruct
     public void start() throws LifecycleException {
         LogManager.getLogManager().reset();
         SLF4JBridgeHandler.removeHandlersForRootLogger();
         SLF4JBridgeHandler.install();
-        int port = 8080;
+
         Tomcat tomcat = new Tomcat();
-        tomcat.setPort(port);
+        tomcat.setPort(port > 0 ? port : 8080);
         tomcat.getConnector();
 
         String contextPath = "";

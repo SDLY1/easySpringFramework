@@ -1,9 +1,6 @@
 package spring;
 
-import spring.annotation.Bean;
-import spring.annotation.Component;
-import spring.annotation.Configuration;
-import spring.annotation.DisposableBean;
+import spring.annotation.*;
 import spring.aop.AroundProxyBeanPostProcessor;
 import spring.aop.ObjectFactory;
 import spring.jdbc.TransactionBeanPostProcessor;
@@ -11,6 +8,7 @@ import spring.jdbc.TransactionBeanPostProcessor;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -24,13 +22,9 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 
 public class ApplicationContext {
-//    private String basePackage;
-//    public ApplicationContext(String packageName) throws IOException {
-//        this.basePackage=packageName;
-//        registerShutdownHook();
-//    }
-    private List<String> basePackages;
 
+    private List<String> basePackages;
+    private Properties configProperties = new Properties();
     public ApplicationContext(List<String> basePackages) {
         this.basePackages = basePackages;
         registerShutdownHook();
@@ -102,43 +96,69 @@ public class ApplicationContext {
     private List<Class<?>> scanPackage(String packageName) throws IOException {
         List<Class<?>> classList = new ArrayList<>();
         // a.b.v a/b/c
-        URL resource = this.getClass()
-                .getClassLoader()
-                .getResource(packageName.replace(".", File.separator));
-        String url = resource.getPath();
+        String packageDirName = packageName.replace(".", "/");
 
+        // 获取类加载器中的资源
+        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+        java.util.Enumeration<URL> dirs = classLoader.getResources(packageDirName);
 
-        if (url.startsWith("/") && url.contains(":")) {
-            url = url.substring(1);
-        }
+        while (dirs.hasMoreElements()) {
+            URL url = dirs.nextElement();
+            String protocol = url.getProtocol();
 
-        Path path = Path.of(url);
-
-        Files.walkFileTree(path, new SimpleFileVisitor<>() {
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                Path absolutePath = file.toAbsolutePath();
-                if (absolutePath.toString()
-                        .endsWith(".class")) {
-                    String fullPath = absolutePath.toString();
-                    int index = fullPath.indexOf("classes");
-                    if (index == -1) {
-                        return FileVisitResult.CONTINUE;
-                    }
-                    String className = fullPath
-                            .substring(index + "classes".length() + 1, fullPath.length() - 6)
-                            .replace(File.separator, ".");
-                    try {
-                        classList.add(Class.forName(className));
-                    } catch (ClassNotFoundException e) {
-                        throw new RuntimeException(e);
-                    }
-                }
-                return FileVisitResult.CONTINUE;
+            if ("file".equals(protocol)) {
+                // 1. 本地文件系统扫描（在 IDE 中直接运行时的逻辑）
+                String filePath = java.net.URLDecoder.decode(url.getFile(), "UTF-8");
+                scanFileClasses(new File(filePath), packageName, classList);
+            } else if ("jar".equals(protocol)) {
+                // 2. JAR 包内部扫描（打包成可执行 jar 后的运行逻辑）
+                scanJarClasses(url, packageDirName, classList);
             }
-        });
-
+        }
         return classList;
+    }
+
+    // --- 新增：文件系统扫描逻辑 ---
+    private void scanFileClasses(File dir, String packageName, List<Class<?>> classList) {
+        File[] files = dir.listFiles();
+        if (files == null){ return;}
+
+        for (File file : files) {
+            if (file.isDirectory()) {
+                // 递归扫描子目录
+                scanFileClasses(file, packageName + "." + file.getName(), classList);
+            } else if (file.getName().endsWith(".class")) {
+                // 提取类名并加载
+                String className = packageName + "." + file.getName().substring(0, file.getName().length() - 6);
+                try {
+                    classList.add(Class.forName(className));
+                } catch (ClassNotFoundException e) {
+                    System.err.println("无法加载类: " + className);
+                }
+            }
+        }
+    }
+
+    // --- 新增：JAR 包扫描逻辑 ---
+    private void scanJarClasses(URL url, String packageDirName, List<Class<?>> classList) throws IOException {
+        java.net.JarURLConnection jarURLConnection = (java.net.JarURLConnection) url.openConnection();
+        java.util.jar.JarFile jarFile = jarURLConnection.getJarFile();
+        java.util.Enumeration<java.util.jar.JarEntry> jarEntries = jarFile.entries();
+
+        while (jarEntries.hasMoreElements()) {
+            java.util.jar.JarEntry jarEntry = jarEntries.nextElement();
+            String name = jarEntry.getName();
+
+            // 过滤出当前包下且以 .class 结尾的文件
+            if (name.startsWith(packageDirName) && name.endsWith(".class")) {
+                String className = name.substring(0, name.length() - 6).replace("/", ".");
+                try {
+                    classList.add(Class.forName(className));
+                } catch (ClassNotFoundException | NoClassDefFoundError e) {
+                    // 忽略无法加载的类（可能是某些没有引入依赖的可选类）
+                }
+            }
+        }
     }
 
     protected boolean canCreate(Class<?> type) {
@@ -264,7 +284,22 @@ public class ApplicationContext {
             autowriedField.setAccessible(true);
 //            Object autowireBean = null;
 
-            autowriedField.set(bean, getBean(autowriedField.getType()));
+            if (autowriedField.isAnnotationPresent(Autowired.class)) {
+                autowriedField.set(bean, getBean(autowriedField.getType()));
+            }
+            if (autowriedField.isAnnotationPresent(Value.class)) {
+                Value valueAnno = autowriedField.getAnnotation(Value.class);
+                String key = valueAnno.value().replace("${", "").replace("}", "");
+                String value = configProperties.getProperty(key);
+                if (value != null) {
+                    // 基础类型转换逻辑
+                    if (autowriedField.getType() == Integer.class || autowriedField.getType() == int.class) {
+                        autowriedField.set(bean, Integer.parseInt(value));
+                    } else {
+                        autowriedField.set(bean, value);
+                    }
+                }
+            }
         }
     }
 
@@ -352,6 +387,8 @@ public class ApplicationContext {
     }
     public void refresh() {
         try {
+            //加载配置文件
+            loadEnvironmentProperties();
             // 1. 扫描并注册 BeanDefinition
             scanAndRegisterBeanDefinitions();
 
@@ -392,5 +429,27 @@ public class ApplicationContext {
                     .filter(this::canCreate)
                     .forEach(this::wrapper);
         }
+    }
+    private void loadEnvironmentProperties() {
+        try {
+            // 获取类加载器
+            ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+            // 读取 classpath 下的 application.properties 文件
+            InputStream inputStream = classLoader.getResourceAsStream("application.properties");
+
+            if (inputStream != null) {
+                configProperties.load(inputStream);
+                System.out.println("成功加载 application.properties 配置文件");
+            } else {
+                System.out.println("未找到 application.properties，将使用默认配置运行");
+            }
+        } catch (Exception e) {
+            throw new RuntimeException("读取配置文件失败", e);
+        }
+    }
+
+
+    public String getProperty(String key, String defaultValue) {
+        return configProperties.getProperty(key, defaultValue);
     }
 }

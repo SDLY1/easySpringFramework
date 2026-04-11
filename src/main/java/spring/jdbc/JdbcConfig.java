@@ -4,19 +4,29 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import spring.annotation.Bean;
 import spring.annotation.Configuration;
+import spring.annotation.Value;
 
 import javax.sql.DataSource;
 
 @Configuration
 public class JdbcConfig {
+
+    @Value("${db.url}")
+    private String url;
+    @Value("${db.username}")
+    private String username;
+    @Value("${db.password}")
+    private String password;
+    @Value("${db.driver}")
+    private String driver;
     // 原生Spring：注册数据源
     @Bean(destroyMethod = "close")
     public DataSource dataSource() {
         HikariConfig config = new HikariConfig();
-        config.setJdbcUrl("jdbc:mysql://localhost:3306/travel?useSSL=false&serverTimezone=UTC");
-        config.setUsername("root");
-        config.setPassword("123456");
-        config.setDriverClassName("com.mysql.cj.jdbc.Driver");
+        config.setJdbcUrl(url);
+        config.setUsername(username);
+        config.setPassword(password);
+        config.setDriverClassName(driver);
         return new HikariDataSource(config);
     }
 
