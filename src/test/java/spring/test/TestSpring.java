@@ -1,12 +1,11 @@
 package spring.test;
 
-import spring.App;
 import spring.ApplicationContext;
 import spring.EasySpringApplication;
 import spring.annotation.ComponentScan;
 
 import java.util.List;
-@ComponentScan({"spring", "spring/hhh"})
+@ComponentScan({"spring"})
 public class TestSpring {
     public static void main(String[] args) throws Exception {
         // 启动容器
